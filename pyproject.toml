@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "langextract-outlines"
+version = "0.1.0"
+description = "LangExtract structured generation provider plugin for Outlines"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = [
+    "langextract>=1.0.0",
+    # Add your provider's SDK dependencies here
+    "outlines[transformers]>=1.2.3",
+]
+
+[project.entry-points."langextract.providers"]
+outlines = "langextract_outlines.provider:OutlinesStructuredGeneration"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["langextract_outlines*"]
