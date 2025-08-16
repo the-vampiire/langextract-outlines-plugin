@@ -3,6 +3,7 @@
 
 import re
 import sys
+
 import langextract as lx
 from langextract.providers import registry
 
@@ -15,14 +16,16 @@ except ImportError:
 lx.providers.load_plugins_once()
 
 PROVIDER_CLS_NAME = "OutlinesStructuredGeneration"
-PATTERNS = ['^outlines']
+PATTERNS = ["^outlines"]
+
 
 def _example_id(pattern: str) -> str:
     """Generate test model ID from pattern."""
-    base = re.sub(r'^\^', '', pattern)
+    base = re.sub(r"^\^", "", pattern)
     m = re.match(r"[A-Za-z0-9._-]+", base)
     base = m.group(0) if m else (base or "model")
     return f"{base}-test"
+
 
 sample_ids = [_example_id(p) for p in PATTERNS]
 sample_ids.append("unknown-model")
@@ -37,7 +40,13 @@ for model_id in sample_ids:
         provider_class = registry.resolve(model_id)
         ok = provider_class.__name__ == PROVIDER_CLS_NAME
         status = "✓" if (ok or model_id == "unknown-model") else "✗"
-        note = "expected" if ok else ("expected (no provider)" if model_id == "unknown-model" else "unexpected provider")
+        note = (
+            "expected"
+            if ok
+            else (
+                "expected (no provider)" if model_id == "unknown-model" else "unexpected provider"
+            )
+        )
         print(f"   {status} {model_id} -> {provider_class.__name__ if ok else 'resolved'} {note}")
     except Exception as e:
         if model_id == "unknown-model":
@@ -48,7 +57,11 @@ for model_id in sample_ids:
 # 3. Inference sanity check
 print("\n3. Test inference with sample prompts")
 try:
-    model_id = sample_ids[0] if sample_ids[0] != "unknown-model" else (_example_id(PATTERNS[0]) if PATTERNS else "test-model")
+    model_id = (
+        sample_ids[0]
+        if sample_ids[0] != "unknown-model"
+        else (_example_id(PATTERNS[0]) if PATTERNS else "test-model")
+    )
     provider = OutlinesStructuredGeneration(model_id=model_id)
     prompts = ["Test prompt 1", "Test prompt 2"]
     results = list(provider.infer(prompts))
@@ -56,17 +69,18 @@ try:
     for i, result in enumerate(results):
         try:
             out = result[0].output if result and result[0] else None
-            print(f"   ✓ Result {i+1}: {(out or '')[:60]}...")
+            print(f"   ✓ Result {i + 1}: {(out or '')[:60]}...")
         except Exception:
-            print(f"   ✗ Result {i+1}: Unexpected result shape: {result}")
+            print(f"   ✗ Result {i + 1}: Unexpected result shape: {result}")
 except Exception as e:
     print(f"   ✗ ERROR: {e}")
 
 # 4. Test schema creation and application
 print("\n4. Test schema creation and application")
 try:
-    from langextract_outlines.schema import OutlinesSchema
     from langextract import data
+
+    from langextract_outlines.schema import OutlinesSchema
 
     examples = [
         data.ExampleData(
@@ -75,9 +89,9 @@ try:
                 data.Extraction(
                     extraction_class="entity",
                     extraction_text="test",
-                    attributes={"type": "example"}
+                    attributes={"type": "example"},
                 )
-            ]
+            ],
         )
     ]
 
@@ -87,9 +101,13 @@ try:
     schema_class = OutlinesStructuredGeneration.get_schema_class()
     print(f"   ✓ Provider schema class: {schema_class.__name__}")
 
-    provider = OutlinesStructuredGeneration(model_id=_example_id(PATTERNS[0]) if PATTERNS else "test-model")
+    provider = OutlinesStructuredGeneration(
+        model_id=_example_id(PATTERNS[0]) if PATTERNS else "test-model"
+    )
     provider.apply_schema(schema)
-    print(f"   ✓ Schema applied: response_schema={provider.response_schema is not None} structured={getattr(provider, 'structured_output', False)}")
+    print(
+        f"   ✓ Schema applied: response_schema={provider.response_schema is not None} structured={getattr(provider, 'structured_output', False)}"
+    )
 except Exception as e:
     print(f"   ✗ ERROR: {e}")
 
@@ -97,9 +115,10 @@ except Exception as e:
 print("\n5. Test factory integration")
 try:
     from langextract import factory
+
     config = factory.ModelConfig(
         model_id=_example_id(PATTERNS[0]) if PATTERNS else "test-model",
-        provider="OutlinesStructuredGeneration"
+        provider="OutlinesStructuredGeneration",
     )
     model = factory.create_model(config)
     print(f"   ✓ Factory created: {type(model).__name__}")

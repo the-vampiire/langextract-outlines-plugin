@@ -1,7 +1,6 @@
 """Schema implementation for Outlines provider."""
 
 import langextract as lx
-from langextract import schema
 
 
 class OutlinesSchema(lx.schema.BaseSchema):
@@ -38,13 +37,8 @@ class OutlinesSchema(lx.schema.BaseSchema):
 
         schema_dict = {
             "type": "object",
-            "properties": {
-                "extractions": {
-                    "type": "array",
-                    "items": {"type": "object"}
-                }
-            },
-            "required": ["extractions"]
+            "properties": {"extractions": {"type": "array", "items": {"type": "object"}}},
+            "required": ["extractions"],
         }
 
         return cls(schema_dict)
@@ -55,10 +49,7 @@ class OutlinesSchema(lx.schema.BaseSchema):
         Returns:
             Dictionary of provider-specific configuration.
         """
-        return {
-            "response_schema": self._schema_dict,
-            "structured_output": True
-        }
+        return {"response_schema": self._schema_dict, "structured_output": True}
 
     @property
     def supports_strict_mode(self) -> bool:
