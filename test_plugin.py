@@ -8,15 +8,15 @@ import langextract as lx
 from langextract.providers import registry
 
 try:
-    from langextract_outlines import OutlinesStructuredGeneration
+    from langextract_outlines import OutlinesStructuredGenerationModel
 except ImportError:
     print("ERROR: Plugin not installed. Run: pip install -e .")
     sys.exit(1)
 
 lx.providers.load_plugins_once()
 
-PROVIDER_CLS_NAME = "OutlinesStructuredGeneration"
-PATTERNS = ["^outlines"]
+PROVIDER_CLS_NAME = "OutlinesStructuredGenerationModel"
+PATTERNS = [r"^outlines\("]
 
 
 def _example_id(pattern: str) -> str:
@@ -27,7 +27,7 @@ def _example_id(pattern: str) -> str:
     return f"{base}-test"
 
 
-sample_ids = [_example_id(p) for p in PATTERNS]
+sample_ids = ["outlines(transformers):test"]
 sample_ids.append("unknown-model")
 
 print("Testing Outlines Provider - Step 5 Checklist:")
@@ -62,7 +62,7 @@ try:
         if sample_ids[0] != "unknown-model"
         else (_example_id(PATTERNS[0]) if PATTERNS else "test-model")
     )
-    provider = OutlinesStructuredGeneration(model_id=model_id)
+    provider = OutlinesStructuredGenerationModel(model_id=model_id)
     prompts = ["Test prompt 1", "Test prompt 2"]
     results = list(provider.infer(prompts))
     print(f"   ✓ Inference returned {len(results)} results")
@@ -98,10 +98,10 @@ try:
     schema = OutlinesSchema.from_examples(examples)
     print(f"   ✓ Schema created (keys={list(schema.schema_dict.keys())})")
 
-    schema_class = OutlinesStructuredGeneration.get_schema_class()
+    schema_class = OutlinesStructuredGenerationModel.get_schema_class()
     print(f"   ✓ Provider schema class: {schema_class.__name__}")
 
-    provider = OutlinesStructuredGeneration(
+    provider = OutlinesStructuredGenerationModel(
         model_id=_example_id(PATTERNS[0]) if PATTERNS else "test-model"
     )
     provider.apply_schema(schema)
@@ -118,7 +118,7 @@ try:
 
     config = factory.ModelConfig(
         model_id=_example_id(PATTERNS[0]) if PATTERNS else "test-model",
-        provider="OutlinesStructuredGeneration",
+        provider="OutlinesStructuredGenerationModel",
     )
     model = factory.create_model(config)
     print(f"   ✓ Factory created: {type(model).__name__}")

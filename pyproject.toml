@@ -20,7 +20,7 @@ transformers = [
 ]
 
 [project.entry-points."langextract.providers"]
-outlines = "langextract_outlines.provider:OutlinesStructuredGeneration"
+outlines = "langextract_outlines.provider:OutlinesStructuredGenerationModel"
 
 [tool.setuptools.packages.find]
 where = ["."]
