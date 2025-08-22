@@ -17,13 +17,12 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 from typing import TYPE_CHECKING, Any
 
-import outlines
 from langextract import exceptions, inference, schema
 from langextract.providers import registry
 from outlines.generator import Generator
+from pydantic import BaseModel
 
 from .schema import OutlinesSchema
 
@@ -31,10 +30,24 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from outlines.generator import AsyncBlackBoxGenerator, BlackBoxGenerator, SteerableGenerator
-    from outlines.types.dsl import JsonSchema
+    from outlines.models.base import AsyncModel, Model
+
+    # TODO: support other typings?
 
 
-SUPPORTED_PROVIDERS = ["transformers"]
+# this is needed because LE requires { EXTRACTIONS_KEY: [ExtractionSchema] } shape downstream
+def _create_extraction_wrapper(user_output_type: type[BaseModel]) -> type[BaseModel]:
+    """Create a wrapper that conforms to langextract's expected schema shape."""
+
+    from langextract.schema import EXTRACTIONS_KEY
+    from pydantic import create_model
+
+    # Create model with dynamic field name
+    field_definitions = {
+        EXTRACTIONS_KEY: (list[user_output_type], ...)  # ... means required
+    }
+
+    return create_model("ExtractionWrapper", **field_definitions)
 
 
 class OutlinesNotInstalledError(exceptions.InferenceConfigError):
@@ -53,10 +66,8 @@ class OutlinesProviderNotInstalledError(exceptions.InferenceConfigError):
     """
 
 
-# uses convention "<structured generator>(<provider>):<model>"
-# ex: "outlines(transformers):<model>"
 @registry.register(
-    r"^outlines\(",
+    r"^outlines",
     priority=20,
 )
 @dataclasses.dataclass(init=False)
@@ -65,11 +76,9 @@ class OutlinesStructuredGenerationModel(inference.BaseLanguageModel):
     Language model inference using Outlines for structured generation.
     """
 
-    model_id: str = ""
+    _provider_model: Model | AsyncModel
+    _output_type: type[BaseModel]
 
-    _output_type: JsonSchema
-    _provider: str = ""
-    _model_id: str = ""
     _extra_kwargs: dict[str, Any] = dataclasses.field(
         default_factory=dict, repr=False, compare=False
     )
@@ -79,15 +88,17 @@ class OutlinesStructuredGenerationModel(inference.BaseLanguageModel):
 
     def __init__(
         self,
-        model_id: str,
+        model: Model | AsyncModel,
+        # ASK: provider model and generator accept Any | None but dont we want to type this param?
+        output_type: type[BaseModel],
         **kwargs,
     ) -> None:
         """Initialize the Outlines structured generation model.
 
         Args:
-          model_id: The Outlines model ID in format "outlines(provider):model".
-          _output_type: the default output type derived from examples, provided by the schema to_provider_config()
-          **kwargs: Additional parameters passed to Outlines provider.
+            model: Outlines provider model
+            output_type: The output type to constrain to
+            **kwargs: Additional parameters passed to Outlines provider.
 
         Raises:
           InferenceConfigError: If model ID format is invalid.
@@ -96,13 +107,12 @@ class OutlinesStructuredGenerationModel(inference.BaseLanguageModel):
         # TODO: handle custom output_type (must wrap / check to match the EXTRACTION_KEY format)
         # TODO: handle provider model kwargs
         # TODO: what other kwargs do we need to optimize the model / generator?
-        self.model_id = model_id
-        self._output_type = kwargs.get("_output_type")
-        self._provider, self._model_id = self._parse_model_id(model_id)
+        self._provider_model = model
+        self._output_type = output_type
         self._extra_kwargs = kwargs or {}
         self._generator = self._create_generator()
 
-        super().__init__(constraint=schema.Constraint(constraint_type=schema.ConstraintType.NONE))
+        super().__init__(schema.Constraint(constraint_type=schema.ConstraintType.NONE))
 
     def apply_schema(self, schema_instance: schema.BaseSchema | None) -> None:
         # ASK: what is this used for if provider kwargs already receives the schema.to_provider_config?
@@ -120,16 +130,31 @@ class OutlinesStructuredGenerationModel(inference.BaseLanguageModel):
         Yields:
           Lists of ScoredOutputs.
         """
-        merged_kwargs = self.merge_kwargs(kwargs)
+        # TODO: need to fix this error, hard to tell because every underlying provider is different
+        # ValueError: The following `model_kwargs` are not used by the model: ['max_workers'] (note: typos in the generate arguments will also show up in this list)
+        # merged_kwargs = self.merge_kwargs(kwargs)
+        merged_kwargs = {}
 
         # ASK: should we be using outlines batch or leave that to LE?
+        # batch_results = self._generator.batch(list(batch_prompts), **merged_kwargs)
+        # scored_results = [
+        #     inference.ScoredOutput(score=1.0, output=str(batch_result))
+        #     for batch_result in batch_results
+        # ]
+
+        # yield scored_results
 
         try:
             # Process each prompt
             for prompt in batch_prompts:
                 try:
                     # Generate using the Outlines generator
-                    output = self._generator(prompt)
+                    output = self._generator(
+                        prompt,
+                        # manually setting these for now until kwargs can be sorted properly
+                        temperature=0.0,  # tried default, and increments to 1
+                        max_new_tokens=1024,  # tried default, 512 and 1024
+                    )
 
                     # ASK: what is the ScoredOutput for? how should we compute score?
                     # ASK: should outlines perform validation here and throw on fail, or use that for scoring?
@@ -157,60 +182,9 @@ class OutlinesStructuredGenerationModel(inference.BaseLanguageModel):
         """
         return OutlinesSchema
 
-    def _parse_model_id(self, model_id: str) -> tuple[str, str]:
-        """Parse model ID in format outlines(provider):model.
-
-        Args:
-          model_id: Model ID string like "outlines(transformers):microsoft/phi-3"
-
-        Returns:
-          Tuple of (provider, actual_model ID)
-
-        Raises:
-          InferenceConfigError: If model ID format is invalid.
-        """
-        match = re.match(r"^outlines\(([^)]+)\):(.+)$", model_id)
-        if not match:
-            raise exceptions.InferenceConfigError(
-                f"Invalid Outlines model ID format: {model_id}. "
-                "Expected format: outlines(provider):model"
-            )
-
-        provider = match.group(1)
-
-        if provider not in SUPPORTED_PROVIDERS:
-            supported_list = ", ".join(f'"{b}"' for b in SUPPORTED_PROVIDERS)
-            raise exceptions.InferenceConfigError(
-                f"Unsupported Outlines provider: {provider}. Supported providers: {supported_list}"
-            )
-
-        return provider, match.group(2)
-
     def _create_generator(self):
         """Create an Outlines generator using the configured provider and output type."""
-        provider_model = self._create_provider_model()
 
-        return Generator(provider_model, self._output_type)
+        wrapped_output_type = _create_extraction_wrapper(self._output_type)
 
-    def _create_provider_model(self):
-        """Creates the Outlines provider model."""
-
-        provider_model = None
-
-        try:
-            if self._provider == "transformers":
-                from transformers import AutoModelForCausalLM, AutoTokenizer
-
-                provider_model = outlines.from_transformers(  # pyright: ignore[reportPrivateImportUsage]
-                    AutoModelForCausalLM.from_pretrained(self._model_id),
-                    AutoTokenizer.from_pretrained(self._model_id),
-                )
-        except ImportError as e:
-            raise OutlinesProviderNotInstalledError(
-                f"Outlines provider [{self._provider}] not installed"
-            ) from e
-
-        if not provider_model:
-            raise NotImplementedError(f"Provider [{self._provider}] not implemented")
-
-        return provider_model
+        return Generator(self._provider_model, wrapped_output_type)
